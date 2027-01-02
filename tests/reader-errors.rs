@@ -33,6 +33,7 @@ mod syntax {
             #[test]
             fn borrowed() {
                 let mut reader = Reader::from_str("<></>");
+                reader.config_mut().check_element_names = false;
                 assert_eq!(
                     reader.read_event().unwrap(),
                     Event::Start(BytesStart::new(""))
@@ -44,6 +45,7 @@ mod syntax {
             fn buffered() {
                 let mut buf = Vec::new();
                 let mut reader = Reader::from_str("<></>");
+                reader.config_mut().check_element_names = false;
                 assert_eq!(
                     reader.read_event_into(&mut buf).unwrap(),
                     Event::Start(BytesStart::new(""))
@@ -59,6 +61,7 @@ mod syntax {
             async fn async_tokio() {
                 let mut buf = Vec::new();
                 let mut reader = Reader::from_str("<></>");
+                reader.config_mut().check_element_names = false;
                 assert_eq!(
                     reader.read_event_into_async(&mut buf).await.unwrap(),
                     Event::Start(BytesStart::new(""))
@@ -618,22 +621,43 @@ mod ill_formed {
 
     // IllFormedError::MissingDeclVersion is generated lazily when you call `BytesDecl::version()`
 
+    err!(invalid_element_name1("<>") => 0: IllFormedError::InvalidElementName);
+    err!(invalid_element_name2("< >") => 0: IllFormedError::InvalidElementName);
+    err!(invalid_element_name3("< />") => 0: IllFormedError::InvalidElementName);
+    err!(invalid_element_name4("</>") => 0: IllFormedError::InvalidElementName);
+    err!(invalid_element_name5("</ >") => 0: IllFormedError::InvalidElementName);
+    err!(invalid_element_name6("<\tattr=\"1\">") => 0: IllFormedError::InvalidElementName);
+    err!(invalid_element_name7("<1stElement>") => 0: IllFormedError::InvalidElementName);
+    err!(invalid_element_name8("<-foo>") => 0: IllFormedError::InvalidElementName);
+    err!(invalid_element_name9("<.foo/>") => 0: IllFormedError::InvalidElementName);
+    // Missing name, but attributes are present
+    err!(invalid_element_name10("< attr=\"1\">") => 0: IllFormedError::InvalidElementName);
+    // Missing name and missing attribute name
+    err!(invalid_element_name11("< =\"1\">") => 0: IllFormedError::InvalidElementName);
+    // Empty start tag with special whitespace characters only
+    err!(invalid_element_name12("<\t\r\n>") => 0: IllFormedError::InvalidElementName);
+    err!(invalid_element_name13("<\t\r\n/>") => 0: IllFormedError::InvalidElementName);
+
+    #[test]
+    fn invalid_element_name_display() {
+        assert_eq!(
+            IllFormedError::InvalidElementName.to_string(),
+            "invalid element name"
+        );
+    }
+
     err!(missing_doctype_name1("<!DOCTYPE>") => 9: IllFormedError::MissingDoctypeName);
     //                                   ^= 9
     err!(missing_doctype_name2("<!DOCTYPE \t\r\n>") => 13: IllFormedError::MissingDoctypeName);
     //                                          ^= 13
     event_ok!(missing_doctype_name3("<!DOCTYPE \t\r\nx>") => 15: Event::DocType(BytesText::new("x")));
 
-    err2!(unmatched_end_tag1(".</>") => 1: IllFormedError::UnmatchedEndTag("".to_string()));
-    err2!(unmatched_end_tag2(".</end>") => 1: IllFormedError::UnmatchedEndTag("end".to_string()));
-    err2!(unmatched_end_tag3(".</end >") => 1: IllFormedError::UnmatchedEndTag("end".to_string()));
+    err2!(unmatched_end_tag1(".</end>") => 1: IllFormedError::UnmatchedEndTag("end".to_string()));
+    err2!(unmatched_end_tag2(".</end >") => 1: IllFormedError::UnmatchedEndTag("end".to_string()));
 
     event_ok!(mismatched_end_tag1("<start></start>") => 7: Event::Start(BytesStart::new("start")));
-    err2!(mismatched_end_tag2("<start></>") => 7: IllFormedError::MismatchedEndTag {
-        //                            ^= 7
-        expected: "start".to_string(),
-        found: "".to_string(),
-    });
+    err2!(mismatched_end_tag2("<start></>") => 7: IllFormedError::InvalidElementName);
+    //                            ^= 7
     err2!(mismatched_end_tag3("<start></end>") => 7: IllFormedError::MismatchedEndTag {
         //                            ^= 7
         expected: "start".to_string(),
@@ -644,6 +668,9 @@ mod ill_formed {
         expected: "start".to_string(),
         found: "end".to_string(),
     });
+    // Empty end tag with special whitespace characters only, mismatched with the start tag
+    err2!(mismatched_end_tag5("<start></\t\r\n>") => 7: IllFormedError::InvalidElementName);
+    //                            ^= 7
 
     event_ok!(double_hyphen_in_comment1("<!---->") => 7: Event::Comment(BytesComment::new("").unwrap()));
     err!(double_hyphen_in_comment2("<!----->") => 4: IllFormedError::DoubleHyphenInComment);

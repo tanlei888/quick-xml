@@ -1,4 +1,4 @@
-use criterion::{self, Criterion, Throughput, criterion_group, criterion_main};
+use criterion::{self, BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use quick_xml::events::Event;
 use quick_xml::reader::{NsReader, Reader};
 use quick_xml::{Result as XmlResult, XmlVersion};
@@ -45,7 +45,12 @@ static INPUTS: &[(&str, &str)] = &[
 ];
 
 fn parse_document_from_str(doc: &str) -> XmlResult<()> {
+    parse_document_from_str_with_validation(doc, false)
+}
+
+fn parse_document_from_str_with_validation(doc: &str, check_element_names: bool) -> XmlResult<()> {
     let mut r = Reader::from_str(doc);
+    r.config_mut().check_element_names = check_element_names;
     let mut version = XmlVersion::Implicit1_0;
     loop {
         match black_box(r.read_event()?) {
@@ -162,7 +167,7 @@ fn parse_document_from_bytes_with_namespaces(doc: &[u8]) -> XmlResult<()> {
     Ok(())
 }
 
-/// Just parse - no decoding overhead
+/// Just parse
 pub fn bench_parse_document_nocopy(c: &mut Criterion) {
     let mut group = c.benchmark_group("parse_document_nocopy");
 
@@ -171,6 +176,28 @@ pub fn bench_parse_document_nocopy(c: &mut Criterion) {
         group.bench_with_input(*id, *data, |b, input| {
             b.iter(|| parse_document_from_str(input).unwrap())
         });
+    }
+
+    group.finish();
+}
+
+/// Just parse, with and without element name validation
+/// (`Config::check_element_names`)
+pub fn bench_parse_document_validation(c: &mut Criterion) {
+    let mut group = c.benchmark_group("parse_document_validation");
+
+    for (id, data) in INPUTS.iter() {
+        group.throughput(Throughput::Bytes(data.len() as u64));
+        group.bench_with_input(
+            BenchmarkId::new(*id, "without_validation"),
+            *data,
+            |b, input| b.iter(|| parse_document_from_str_with_validation(input, false).unwrap()),
+        );
+        group.bench_with_input(
+            BenchmarkId::new(*id, "with_validation"),
+            *data,
+            |b, input| b.iter(|| parse_document_from_str_with_validation(input, true).unwrap()),
+        );
     }
 
     group.finish();
@@ -221,6 +248,7 @@ pub fn bench_decode_and_parse_document_with_namespaces(c: &mut Criterion) {
 criterion_group!(
     benches,
     bench_parse_document_nocopy,
+    bench_parse_document_validation,
     bench_decode_and_parse_document,
     bench_parse_document_nocopy_with_namespaces,
     bench_decode_and_parse_document_with_namespaces,

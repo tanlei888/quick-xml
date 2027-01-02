@@ -86,6 +86,23 @@ pub struct Config {
     /// [is not allowed]: https://www.w3.org/TR/xml11/#sec-comments
     pub check_comments: bool,
 
+    /// Whether element names should be validated. If enabled, in case of a
+    /// tag without a name, such as `<>`, `< />` or `</>`, or with a name that
+    /// does not start with a letter, `_` or `:` (for example `<1stElement>`),
+    /// the [`Error::IllFormed(InvalidElementName)`] is returned from read
+    /// methods instead of a [`Start`], [`Empty`] or [`End`] event. Only the
+    /// first character of the name is checked, and the check is an
+    /// approximation of the XML `NameStartChar` production rather than a
+    /// full validation of the name.
+    ///
+    /// Default: `true`
+    ///
+    /// [`Error::IllFormed(InvalidElementName)`]: crate::errors::IllFormedError::InvalidElementName
+    /// [`Start`]: crate::events::Event::Start
+    /// [`Empty`]: crate::events::Event::Empty
+    /// [`End`]: crate::events::Event::End
+    pub check_element_names: bool,
+
     /// Whether mismatched closing tag names should be detected. If enabled, in
     /// case of mismatch the [`Error::IllFormed(MismatchedEndTag)`] is returned from
     /// read methods.
@@ -254,10 +271,12 @@ impl Config {
 
     /// Turn on or off all checks for well-formedness. Currently it is that settings:
     /// - [`check_comments`](Self::check_comments)
+    /// - [`check_element_names`](Self::check_element_names)
     /// - [`check_end_names`](Self::check_end_names)
     #[inline]
     pub fn enable_all_checks(&mut self, enable: bool) {
         self.check_comments = enable;
+        self.check_element_names = enable;
         self.check_end_names = enable;
     }
 }
@@ -268,6 +287,7 @@ impl Default for Config {
             allow_dangling_amp: false,
             allow_unmatched_ends: false,
             check_comments: false,
+            check_element_names: true,
             check_end_names: true,
             expand_empty_elements: false,
             trim_markup_names_in_closing_tags: true,
@@ -399,6 +419,10 @@ macro_rules! read_event_impl {
                 }))),
                 ParseState::Done => Ok(Event::Eof),
             };
+        };
+        let event = match event {
+            Ok(event) => $self.state.validate_event(event),
+            Err(e) => Err(e),
         };
         match event {
             // #513: In case of ill-formed errors we already consume the wrong data
